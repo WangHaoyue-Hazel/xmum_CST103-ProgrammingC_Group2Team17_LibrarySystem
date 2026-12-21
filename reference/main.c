@@ -26,8 +26,6 @@ typedef struct {
     char member_ID[ID_LEN], member_name[100];
     char borrowed_books[MAX_BORROW][ID_LEN];
     int borrowed_count;
-    int borrowed_days[MAX_BORROW];   //Wang Hoayue
-
     double fine_total; /* RM, not cents */
 } Member;
 
