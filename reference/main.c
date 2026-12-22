@@ -100,19 +100,234 @@ void borrowBook(void) { puts("[TODO 02] Borrow Book"); }
 /* TODO 03 | Select an active loan, validate 1..365 days, update stock and debt. */
 void returnBook(void) { puts("[TODO 03] Return Book"); }
 
-/* 04 | Display only. Caller controls navigation. */
+/* 04 | Display and query functions - Member 4: Jia Beishuo (ENG2509006) */
+
+/*
+ * Author      : Jia Beishuo
+ * Function    : displayMenu
+ * Purpose     : Print the main menu. It only displays text and does not read
+ *               input, change records or call any operation.
+ * Ethics note : Every operation is listed in plain English so that users can
+ *               see all choices before selecting one. The menu contains no
+ *               personal data, which keeps the shared screen private.
+ */
 void displayMenu(void)
 {
-    puts("\nCAMPUS LIBRARY BORROWING SYSTEM  [interface demo]\n"
-         "1. Add New Book\n2. Register New Member\n3. Display All Books\n"
-         "4. Search Book\n5. Borrow Book\n6. Return Book\n"
-         "7. View Member Details\n8. Pay Fine\n0. Exit");
+    puts("\n==============================================================");
+    puts("               CAMPUS LIBRARY BORROWING SYSTEM");
+    puts("==============================================================");
+    puts("1. Add New Book");
+    puts("2. Register New Member");
+    puts("3. Display All Books");
+    puts("4. Search Book");
+    puts("5. Borrow Book");
+    puts("6. Return Book");
+    puts("7. View Member Details");
+    puts("8. Pay Fine");
+    puts("0. Exit");
+    puts("==============================================================");
 }
 
-/* TODO 04 | Only show data needed by the selected operation. */
-void displayAllBooks(void) { puts("[TODO 04] Display All Books"); }
-void searchBook(void) { puts("[TODO 04] Search Book"); }
-void viewMemberDetails(void) { puts("[TODO 04] View Member Details"); }
+/*
+ * Author      : Jia Beishuo
+ * Function    : displayAllBooks
+ * Purpose     : Display every book currently stored, in a structured table.
+ *               Only records 0 .. book_count - 1 are shown. Available copies
+ *               are shown as available/total.
+ * Ethics note : Only the catalogue fields needed for this operation are shown
+ *               (ID, title, author and stock). Member information is not
+ *               displayed here. A clear message is printed when the catalogue
+ *               is empty instead of showing an empty table.
+ */
+void displayAllBooks(void)
+{
+    int i;
+
+    if (book_count <= 0) {
+        puts("\nNo books are currently in the library catalogue.");
+        return;
+    }
+
+    puts("\n--------------------------------------------------------------");
+    puts("                       LIST OF ALL BOOKS");
+    puts("--------------------------------------------------------------");
+    puts("Book ID    Title                          Author               Available/Total");
+    puts("-----------------------------------------------------------------------");
+
+    for (i = 0; i < book_count; i++) {
+        printf("%-10s %-30s %-20s %d/%d\n",
+               books[i].ID,
+               books[i].title,
+               books[i].author,
+               books[i].available_copies,
+               books[i].total_copies);
+    }
+
+    puts("-----------------------------------------------------------------------");
+    printf("Total books: %d\n", book_count);
+}
+
+/*
+ * Author      : Jia Beishuo
+ * Function    : searchBook
+ * Purpose     : Search the catalogue by exact Book ID or by a title keyword.
+ *               Mode 1 uses findBook() for an exact, case-sensitive ID match.
+ *               Mode 2 uses strstr() for a partial, case-sensitive title match.
+ *               Every matching book is displayed; a clear message is printed
+ *               when there is no match.
+ * Ethics note : The search is read-only. It does not change stock, loan lists
+ *               or fines. The user is told exactly which search mode is active
+ *               and what was searched, so the result is transparent. Only
+ *               catalogue fields are shown; no member data is disclosed.
+ */
+void searchBook(void)
+{
+    char query[ID_LEN];
+    char keyword[100];
+    int mode;
+    int i;
+    int matches = 0;
+    int header_printed = 0;
+
+    puts("\n--------------------------------------------------------------");
+    puts("                         SEARCH BOOK");
+    puts("--------------------------------------------------------------");
+
+    mode = readInt("Search by (1 = Book ID, 2 = Title keyword): ", 1, 2);
+
+    if (mode == 1) {
+        readString("Enter Book ID: ", query, (int)sizeof query);
+
+        i = findBook(query);
+        if (i < 0) {
+            printf("No book found with Book ID \"%s\".\n", query);
+            return;
+        }
+
+        puts("");
+        puts("Book ID    Title                          Author               Available/Total");
+        puts("-----------------------------------------------------------------------");
+        printf("%-10s %-30s %-20s %d/%d\n",
+               books[i].ID,
+               books[i].title,
+               books[i].author,
+               books[i].available_copies,
+               books[i].total_copies);
+        puts("\n1 book(s) found.");
+    } else {
+        readString("Enter title keyword: ", keyword, (int)sizeof keyword);
+
+        for (i = 0; i < book_count; i++) {
+            if (strstr(books[i].title, keyword) != NULL) {
+                if (!header_printed) {
+                    puts("");
+                    puts("Book ID    Title                          Author               Available/Total");
+                    puts("-----------------------------------------------------------------------");
+                    header_printed = 1;
+                }
+                printf("%-10s %-30s %-20s %d/%d\n",
+                       books[i].ID,
+                       books[i].title,
+                       books[i].author,
+                       books[i].available_copies,
+                       books[i].total_copies);
+                matches++;
+            }
+        }
+
+        if (matches == 0) {
+            printf("No book found with title containing \"%s\".\n", keyword);
+        } else {
+            printf("\n%d book(s) found.\n", matches);
+        }
+    }
+}
+
+/*
+ * Author      : Jia Beishuo
+ * Function    : viewMemberDetails
+ * Purpose     : Look up one member by Member ID and display the details needed
+ *               for this operation: the member's name, borrowed book IDs with
+ *               titles, number of books borrowed and outstanding fine.
+ *               findBook() is used to add the title for each borrowed book ID.
+ * Ethics note : Only the member selected by the user is displayed; the full
+ *               member list is never printed. The fine is shown to two decimal
+ *               places, and a reminder is shown when a fine blocks borrowing so
+ *               that the user understands the consequence of the balance.
+ */
+void viewMemberDetails(void)
+{
+    char id[ID_LEN];
+    int index;
+    int i;
+    int limit;
+    int shown = 0;
+    const Member *member;
+
+    puts("\n--------------------------------------------------------------");
+    puts("                      MEMBER DETAILS");
+    puts("--------------------------------------------------------------");
+
+    readString("Enter Member ID: ", id, (int)sizeof id);
+    index = findMember(id);
+
+    if (index < 0) {
+        printf("No member found with Member ID \"%s\".\n", id);
+        return;
+    }
+
+    member = &members[index];
+
+    printf("\nMember ID        : %s\n", member->member_ID);
+    printf("Member Name      : %s\n", member->member_name);
+    puts("Borrowed Books   :");
+
+    /*
+     * The loop is capped by MAX_BORROW so that a damaged or inconsistent
+     * borrowed_count value can never make the program read past the array.
+     * Empty slots in the borrowed list are skipped.
+     */
+    limit = member->borrowed_count;
+    if (limit > MAX_BORROW) {
+        limit = MAX_BORROW;
+    }
+    if (limit < 0) {
+        limit = 0;
+    }
+
+    for (i = 0; i < limit; i++) {
+        int book_index;
+
+        if (member->borrowed_books[i][0] == '\0') {
+            continue;
+        }
+
+        book_index = findBook(member->borrowed_books[i]);
+        printf("  %d. %s - ",
+               i + 1,
+               member->borrowed_books[i]);
+
+        if (book_index >= 0) {
+            printf("%s\n", books[book_index].title);
+        } else {
+            puts("(book record not found)");
+        }
+        shown++;
+    }
+
+    if (shown == 0) {
+        puts("  None");
+    }
+
+    printf("Total Borrowed   : %d of %d\n",
+           member->borrowed_count,
+           MAX_BORROW);
+    printf("Outstanding Fine : RM %.2f\n", member->fine_total);
+
+    if (member->fine_total > 0.0) {
+        puts("Note: Borrowing is blocked until the outstanding fine is fully paid.");
+    }
+}
 
 /* 05 | Consume the entire line even on overflow. Capacity includes the NUL. */
 void readString(const char *prompt, char *out, int capacity)
