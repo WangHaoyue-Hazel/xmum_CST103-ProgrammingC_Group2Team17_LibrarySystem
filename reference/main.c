@@ -220,8 +220,76 @@ void borrowBook(void)
     printf("Loan period: %d days.\n", MAX_BORROW_DAYS);
 }
 
-/* TODO 03 | Select an active loan, validate 1..365 days, update stock and debt. */
-void returnBook(void) { puts("[TODO 03] Return Book"); }
+/* 03 | Return logic adapted from Wang Haoyue's return_test.c. */
+static double cal_total_fine(int days)
+{
+    return days > MAX_BORROW_DAYS ? (days - MAX_BORROW_DAYS) * FINE_PER_DAY : 0.0;
+}
+
+static void removeBook(int m, int index)
+{
+    Member *member = &members[m];
+    for (int j = index; j < member->borrowed_count - 1; ++j)
+        strcpy(member->borrowed_books[j], member->borrowed_books[j + 1]);
+    member->borrowed_books[--member->borrowed_count][0] = '\0';
+}
+
+/* Keep payments in cents until storing the updated RM balance. */
+static void collectFine(int m)
+{
+    int due = (int)(members[m].fine_total * 100 + 0.5);
+    while (due > 0) {
+        printf("Outstanding fine: RM %.2f\n", due / 100.0);
+        if (!readInt("0. Pay later\n1. Continue paying\nChoice: ", 0, 1))
+            return;
+        int paid = readCents("Payment (RM): ");
+        if (paid > due) {
+            puts("Payment exceeds the balance.");
+            continue;
+        }
+        due -= paid;
+        members[m].fine_total = due / 100.0;
+    }
+    puts("No fine is due.");
+}
+
+void returnBook(void)
+{
+    char id[ID_LEN];
+    readString("Member ID: ", id, ID_LEN);
+    int m = findMember(id);
+    if (m < 0) {
+        puts("Member not found.");
+        return;
+    }
+    int count = members[m].borrowed_count;
+    if (!count) {
+        puts("No books to return.");
+        return;
+    }
+    for (int i = 0; i < count; ++i)
+        printf("  %s\n", members[m].borrowed_books[i]);
+    readString("Book ID to return: ", id, ID_LEN);
+    int b = findBook(id);
+    int index = 0;
+    while (index < count && strcmp(id, members[m].borrowed_books[index]) != 0)
+        ++index;
+    if (b < 0 || index == count) {
+        puts("This book is not in your borrow list.");
+        return;
+    }
+    if (books[b].available_copies >= books[b].total_copies) {
+        puts("Invalid stock record. Please contact library staff.");
+        return;
+    }
+    int days = readInt("Enter number of days kept: ", 1, 365);
+    double fine = cal_total_fine(days);
+    removeBook(m, index);
+    ++books[b].available_copies;
+    members[m].fine_total += fine;
+    printf("Book returned successfully.\nFine charged: RM %.2f\n", fine);
+    collectFine(m);
+}
 
 /* 04 | Display and query functions - Member 4: Jia Beishuo (ENG2509006) */
 
@@ -524,5 +592,15 @@ int readCents(const char *prompt)
     }
 }
 
-/* TODO 05 | Display balance, accept at most the debt, subtract in cents. */
-void payFine(void) { puts("[TODO 05] Pay Fine"); }
+/* 05 | Settle a deferred balance using the same payment rules. */
+void payFine(void)
+{
+    char id[ID_LEN];
+    readString("Member ID: ", id, ID_LEN);
+    int m = findMember(id);
+    if (m < 0) {
+        puts("Member not found.");
+        return;
+    }
+    collectFine(m);
+}
