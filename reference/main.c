@@ -70,10 +70,20 @@ int main(void)
     }
 }
 
-/* 01 | Empty in-memory store. Optional sample records belong here. */
+/* 01 | Sample catalogue for integration testing. */
 void initData(void)
 {
-    book_count = member_count = 0;
+    const Book samples[] = {
+        {"B1001", "The Hobbit", "J.R.R. Tolkien", 3, 3},
+        {"B1002", "1984", "George Orwell", 2, 2},
+        {"B1003", "Jane Eyre", "Charlotte Bronte", 1, 1},
+        {"B1004", "Pride and Prejudice", "Jane Austen", 2, 2},
+        {"B1005", "The Time Machine", "H.G. Wells", 3, 3},
+        {"B1006", "Little Women", "Louisa May Alcott", 1, 1}
+    };
+    memcpy(books, samples, sizeof samples);
+    book_count = (int)(sizeof samples / sizeof samples[0]);
+    member_count = 0;
 }
 
 int findBook(const char *id)
@@ -90,15 +100,196 @@ int findMember(const char *id)
     return -1;
 }
 
-/* TODO 01 | Check capacity, unique ID and 1..10 copies before insertion. */
-void addBook(void) { puts("[TODO 01] Add New Book"); }
-void registerMember(void) { puts("[TODO 01] Register New Member"); }
+/* Allow a blank field to cancel entry without changing other menu prompts. */
+static void readField(const char *prompt, char *out, int capacity, int allow_blank);
 
-/* TODO 02 | Validate stock, loan limit, debt and duplicates before mutation. */
-void borrowBook(void) { puts("[TODO 02] Borrow Book"); }
+void addBook(void)
+{
+    Book book = {0};
+    if (book_count >= MAX_BOOKS) {
+        puts("Book list is full.");
+        return;
+    }
+    readField("Book ID: ", book.ID, ID_LEN, 1);
+    if (!book.ID[0]) {
+        puts("ID cannot be empty.");
+        return;
+    }
+    if (findBook(book.ID) != -1) {
+        puts("This ID already exists.");
+        return;
+    }
+    readString("Title: ", book.title, sizeof book.title);
+    readString("Author: ", book.author, sizeof book.author);
+    book.total_copies = readInt("Copies (1-10): ", 1, 10);
+    book.available_copies = book.total_copies;
+    books[book_count++] = book;
+    puts("Book added.");
+}
 
-/* TODO 03 | Select an active loan, validate 1..365 days, update stock and debt. */
-void returnBook(void) { puts("[TODO 03] Return Book"); }
+void registerMember(void)
+{
+    Member member = {0};
+    if (member_count >= MAX_MEMBERS) {
+        puts("Member list is full.");
+        return;
+    }
+    readField("Member ID: ", member.member_ID, ID_LEN, 1);
+    if (!member.member_ID[0]) {
+        puts("ID cannot be empty.");
+        return;
+    }
+    if (findMember(member.member_ID) != -1) {
+        puts("This ID already exists.");
+        return;
+    }
+    readField("Name: ", member.member_name, sizeof member.member_name, 1);
+    if (!member.member_name[0]) {
+        puts("Name cannot be empty.");
+        return;
+    }
+    members[member_count++] = member;
+    puts("Member registered.");
+}
+
+/* 02 | Borrow a book. */
+void borrowBook(void)
+{
+    char member_id[ID_LEN];
+    char book_id[ID_LEN];
+    int member_index;
+    int book_index;
+    int loan_index;
+
+    readString("Enter Member ID: ", member_id, (int)sizeof member_id);
+    member_index = findMember(member_id);
+    if (member_index == -1) {
+        printf("No member found with ID \"%s\".\n", member_id);
+        return;
+    }
+
+    readString("Enter Book ID to borrow: ", book_id, (int)sizeof book_id);
+    book_index = findBook(book_id);
+    if (book_index == -1) {
+        printf("No book found with ID \"%s\".\n", book_id);
+        return;
+    }
+
+    if (books[book_index].available_copies <= 0) {
+        printf("Sorry, no copies of \"%s\" are available.\n",
+               books[book_index].title);
+        return;
+    }
+
+    if (members[member_index].borrowed_count < 0 ||
+        members[member_index].borrowed_count > MAX_BORROW) {
+        puts("The member record is invalid. Please contact library staff.");
+        return;
+    }
+    if (members[member_index].borrowed_count == MAX_BORROW) {
+        printf("Borrowing limit reached: a member may borrow at most %d books.\n",
+               MAX_BORROW);
+        return;
+    }
+
+    if (members[member_index].fine_total != 0.00) {
+        printf("Borrowing is blocked: the outstanding fine of RM %.2f "
+               "must be paid first.\n",
+               members[member_index].fine_total);
+        return;
+    }
+
+    for (loan_index = 0;
+         loan_index < members[member_index].borrowed_count;
+         ++loan_index) {
+        if (strcmp(members[member_index].borrowed_books[loan_index],
+                   books[book_index].ID) == 0) {
+            printf("This member has already borrowed \"%s\".\n",
+                   books[book_index].title);
+            return;
+        }
+    }
+
+    strcpy(members[member_index].borrowed_books[
+               members[member_index].borrowed_count],
+           books[book_index].ID);
+    members[member_index].borrowed_count++;
+    books[book_index].available_copies--;
+
+    printf("\"%s\" successfully borrowed.\n", books[book_index].title);
+    printf("Loan period: %d days.\n", MAX_BORROW_DAYS);
+}
+
+/* 03 | Return logic adapted from Wang Haoyue's return_test.c. */
+static double cal_total_fine(int days)
+{
+    return days > MAX_BORROW_DAYS ? (days - MAX_BORROW_DAYS) * FINE_PER_DAY : 0.0;
+}
+
+static void removeBook(int m, int index)
+{
+    Member *member = &members[m];
+    for (int j = index; j < member->borrowed_count - 1; ++j)
+        strcpy(member->borrowed_books[j], member->borrowed_books[j + 1]);
+    member->borrowed_books[--member->borrowed_count][0] = '\0';
+}
+
+/* Keep payments in cents until storing the updated RM balance. */
+static void collectFine(int m)
+{
+    int due = (int)(members[m].fine_total * 100 + 0.5);
+    while (due > 0) {
+        printf("Outstanding fine: RM %.2f\n", due / 100.0);
+        if (!readInt("0. Pay later\n1. Continue paying\nChoice: ", 0, 1))
+            return;
+        int paid = readCents("Payment (RM): ");
+        if (paid > due) {
+            puts("Payment exceeds the balance.");
+            continue;
+        }
+        due -= paid;
+        members[m].fine_total = due / 100.0;
+    }
+    puts("No fine is due.");
+}
+
+void returnBook(void)
+{
+    char id[ID_LEN];
+    readString("Member ID: ", id, ID_LEN);
+    int m = findMember(id);
+    if (m < 0) {
+        puts("Member not found.");
+        return;
+    }
+    int count = members[m].borrowed_count;
+    if (!count) {
+        puts("No books to return.");
+        return;
+    }
+    for (int i = 0; i < count; ++i)
+        printf("  %s\n", members[m].borrowed_books[i]);
+    readString("Book ID to return: ", id, ID_LEN);
+    int b = findBook(id);
+    int index = 0;
+    while (index < count && strcmp(id, members[m].borrowed_books[index]) != 0)
+        ++index;
+    if (b < 0 || index == count) {
+        puts("This book is not in your borrow list.");
+        return;
+    }
+    if (books[b].available_copies >= books[b].total_copies) {
+        puts("Invalid stock record. Please contact library staff.");
+        return;
+    }
+    int days = readInt("Enter number of days kept: ", 1, 365);
+    double fine = cal_total_fine(days);
+    removeBook(m, index);
+    ++books[b].available_copies;
+    members[m].fine_total += fine;
+    printf("Book returned successfully.\nFine charged: RM %.2f\n", fine);
+    collectFine(m);
+}
 
 /* 04 | Display and query functions - Member 4: Jia Beishuo (ENG2509006) */
 
@@ -332,6 +523,11 @@ void viewMemberDetails(void)
 /* 05 | Consume the entire line even on overflow. Capacity includes the NUL. */
 void readString(const char *prompt, char *out, int capacity)
 {
+    readField(prompt, out, capacity, 0);
+}
+
+static void readField(const char *prompt, char *out, int capacity, int allow_blank)
+{
     if (!out || capacity < 2) {
         fputs("Invalid input buffer.\n", stderr);
         exit(EXIT_FAILURE);
@@ -349,7 +545,7 @@ void readString(const char *prompt, char *out, int capacity)
         while (n && isspace((unsigned char)out[n - 1])) --n;
         int start = 0;
         while (start < n && isspace((unsigned char)out[start])) ++start;
-        if (!bad && start < n) {
+        if (!bad && (allow_blank || start < n)) {
             memmove(out, out + start, (size_t)(n - start));
             out[n - start] = '\0';
             return;
@@ -396,5 +592,15 @@ int readCents(const char *prompt)
     }
 }
 
-/* TODO 05 | Display balance, accept at most the debt, subtract in cents. */
-void payFine(void) { puts("[TODO 05] Pay Fine"); }
+/* 05 | Settle a deferred balance using the same payment rules. */
+void payFine(void)
+{
+    char id[ID_LEN];
+    readString("Member ID: ", id, ID_LEN);
+    int m = findMember(id);
+    if (m < 0) {
+        puts("Member not found.");
+        return;
+    }
+    collectFine(m);
+}
