@@ -220,75 +220,183 @@ void borrowBook(void)
     printf("Loan period: %d days.\n", MAX_BORROW_DAYS);
 }
 
-/* 03 | Return logic adapted from Wang Haoyue's return_test.c. */
-static double cal_total_fine(int days)
-{
-    return days > MAX_BORROW_DAYS ? (days - MAX_BORROW_DAYS) * FINE_PER_DAY : 0.0;
-}
-
-static void removeBook(int m, int index)
-{
-    Member *member = &members[m];
-    for (int j = index; j < member->borrowed_count - 1; ++j)
-        strcpy(member->borrowed_books[j], member->borrowed_books[j + 1]);
-    member->borrowed_books[--member->borrowed_count][0] = '\0';
-}
-
-/* Keep payments in cents until storing the updated RM balance. */
-static void collectFine(int m)
-{
-    int due = (int)(members[m].fine_total * 100 + 0.5);
-    while (due > 0) {
-        printf("Outstanding fine: RM %.2f\n", due / 100.0);
-        if (!readInt("0. Pay later\n1. Continue paying\nChoice: ", 0, 1))
-            return;
-        int paid = readCents("Payment (RM): ");
-        if (paid > due) {
-            puts("Payment exceeds the balance.");
-            continue;
+/* 03 | Return book and fine calculation functions - Member 3: Wang Haoyue (CST2609061) */
+/*
+ * Author      : Wang Haoyue
+ * Function    : cal_total_fine
+ * Purpose     : Calculate the fine from days kept. Return zero within the
+ *               loan period and charge RM0.50 per overdue day.
+ * Ethics note : Apply the same loan period and fine rate to every member.
+ */
+static double cal_total_fine (int borrowed_days){
+                    
+        if (borrowed_days <= MAX_BORROW_DAYS){
+            printf("No fine, please return the book on time.\n");
+            return 0.0;
         }
-        due -= paid;
-        members[m].fine_total = due / 100.0;
+        else{
+            return (borrowed_days - MAX_BORROW_DAYS) * FINE_PER_DAY;
+            
+        }
     }
-    puts("No fine is due.");
-}
 
-void returnBook(void)
-{
-    char id[ID_LEN];
-    readString("Member ID: ", id, ID_LEN);
-    int m = findMember(id);
-    if (m < 0) {
-        puts("Member not found.");
-        return;
+    /*
+ * Author      : Wang Haoyue
+ * Function    : removeBook
+ * Purpose     : Remove the selected book ID, shift the remaining IDs left
+ *               and decrease the member borrowed count.
+ * Ethics note : Accurate loan records help prevent incorrect borrowing counts.
+ */
+static void removeBook(int memberIndex, int borrowedIndex){
+        for (int j = borrowedIndex; j < members[memberIndex].borrowed_count - 1; j++)
+        {
+            strcpy(
+                members[memberIndex].borrowed_books[j],
+                members[memberIndex].borrowed_books[j + 1]
+            );
+        }
+        members[memberIndex].borrowed_books[
+        members[memberIndex].borrowed_count - 1][0] = '\0';
+        members[memberIndex].borrowed_count--;
     }
-    int count = members[m].borrowed_count;
-    if (!count) {
-        puts("No books to return.");
-        return;
+
+    /*
+ * Author      : Wang Haoyue
+ * Function    : choice_payment
+ * Purpose     : Read the payment choice. Return 0 to pay later or 1 to
+ *               continue paying.
+ * Ethics note : Clear options allow members to choose when to pay.
+ */
+static int choice_payment(void)
+    {
+        return readInt("0. Pay later\n1. Continue paying\nChoice: ", 0, 1);
+        
+    } //let member to choice whether to proceed paying or not
+
+    /*
+ * Author      : Wang Haoyue
+ * Function    : exit_or_not
+ * Purpose     : Display a prompt asking whether to exit the return operation.
+ *               This helper is currently unused.
+ * Ethics note : A clear exit prompt helps users avoid leaving accidentally.
+ */
+static char exit_or_not(void){
+        char exit;
+        printf("Do you want to exit the returning system ? : [Y/N]");
+        scanf("%s",&exit);
+        return exit;
+
     }
-    for (int i = 0; i < count; ++i)
-        printf("  %s\n", members[m].borrowed_books[i]);
-    readString("Book ID to return: ", id, ID_LEN);
-    int b = findBook(id);
-    int index = 0;
-    while (index < count && strcmp(id, members[m].borrowed_books[index]) != 0)
-        ++index;
-    if (b < 0 || index == count) {
-        puts("This book is not in your borrow list.");
-        return;
-    }
-    if (books[b].available_copies >= books[b].total_copies) {
-        puts("Invalid stock record. Please contact library staff.");
-        return;
-    }
-    int days = readInt("Enter number of days kept: ", 1, 365);
-    double fine = cal_total_fine(days);
-    removeBook(m, index);
-    ++books[b].available_copies;
-    members[m].fine_total += fine;
-    printf("Book returned successfully.\nFine charged: RM %.2f\n", fine);
-    collectFine(m);
+
+/*
+ * Author      : Wang Haoyue
+ * Function    : returnBook
+ * Purpose     : Identify the member and active loan, validate the days kept,
+ *               calculate the fine and update loan and stock records.
+ * Ethics note : Validate input before updating records and apply the
+ *               same fine rules to all members.
+ */
+void returnBook(void){
+
+        int memberIndex;  //Index of member in members[]
+        char inputMemberID[ID_LEN];  //book ID of the user's search
+        int found=0;
+        char searchID[ID_LEN];
+        
+
+        int borrowed_days;
+
+        int bookIndex=-1;    //the book index in the library list
+         
+        int returnIndex = -1;     //the book the member want to return
+
+        char exit;
+
+        initData();   //call the test data function
+        do{
+            readString("Please enter your member ID:\n", inputMemberID,ID_LEN);
+            memberIndex = findMember(inputMemberID);  //use the functioin to find the memberID, if failed, return -1 and ask user toenter again until the right.
+
+
+            if(memberIndex == -1)
+            {
+                printf("Member not found.\n");
+            }
+        
+        }while(memberIndex == -1);
+
+        int count = members[memberIndex].borrowed_count;
+        if (count == 0) {
+            puts("No books to return.");
+            return;
+        }
+        
+        do{
+            found = 0;
+            readString("Please select a book to return from the borrow_list:ID\n", searchID,ID_LEN);
+            bookIndex = findBook(searchID);
+            if(bookIndex == -1){
+                puts("Invalid input, please enter the book ID again.");
+            }
+            else{
+            for(int i=0; i < members[memberIndex].borrowed_count; i++)
+            {
+                if(strcmp(books[bookIndex].ID, members[memberIndex].borrowed_books[i])==0){
+                    
+                    returnIndex = i;
+                    found = 1;
+                    break;    //back to the if-else
+                }
+            }
+            }
+            
+            }while(found == 0);
+
+            borrowed_days = readInt("Enter number of days kept: ", 1, 365); 
+                
+            
+        //pay fine
+
+    
+        double fine_unpaid = 0.0;
+        double fine_paid = 0.0;
+        double total_fine;
+
+        if(found==1){
+
+            total_fine = cal_total_fine(borrowed_days);
+
+            if (total_fine == 0.0) {
+                puts("No fine is due.");
+            } else{
+                printf("Fine charged: RM %.2f\n", total_fine);
+            }
+            if (borrowed_days > MAX_BORROW_DAYS) {
+                while (fine_paid < total_fine) {
+                    int choice_pay = choice_payment();
+                    if (choice_pay == 0) {
+                        puts("The unpaid fine is saved.");
+                        break;
+                    }
+                    double payment = readCents("Enter payment in RM: ") / 100.0;
+                    if (payment > total_fine - fine_paid) {
+                        puts("Payment exceeds the remaining fine. Please try again.");
+                        continue;
+                    }
+                    fine_paid += payment;
+                }
+            }
+
+            fine_unpaid = total_fine - fine_paid;
+            members[memberIndex].fine_total += fine_unpaid;
+            ++books[bookIndex].available_copies;
+            removeBook(memberIndex, returnIndex);
+            puts("Book returned successfully.");
+            printf("Fine charged: RM %.2f\n", total_fine);
+            printf("Paid now: RM %.2f\n", fine_paid);
+            printf("Outstanding fine: RM %.2f\n", members[memberIndex].fine_total);
+            return;
+        }
 }
 
 /* 04 | Display and query functions - Member 4: Jia Beishuo (ENG2509006) */
